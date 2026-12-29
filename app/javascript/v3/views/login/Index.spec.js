@@ -141,3 +141,49 @@ describe('auth error messages', () => {
     ).toEqual('LOGIN.OAUTH.SIGN_IN_FAILED');
   });
 });
+
+describe('OpenID Connect auto redirect', () => {
+  const context = overrides => ({
+    showOidcLogin: true,
+    authError: '',
+    ssoAuthToken: '',
+    $route: { query: {} },
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    window.chatwootConfig = { oidcAutoRedirect: 'true' };
+  });
+
+  it('redirects when enabled and the provider is configured', () => {
+    expect(Login.computed.autoRedirectToOidc.call(context())).toBe(true);
+  });
+
+  it('stays on the login page when the setting is off', () => {
+    window.chatwootConfig = { oidcAutoRedirect: 'false' };
+
+    expect(Login.computed.autoRedirectToOidc.call(context())).toBe(false);
+  });
+
+  it('stays on the login page after a failed sign in, to avoid a redirect loop', () => {
+    expect(
+      Login.computed.autoRedirectToOidc.call(
+        context({ authError: 'access-denied' })
+      )
+    ).toBe(false);
+  });
+
+  it('stays on the login page while completing a sign in with an SSO token', () => {
+    expect(
+      Login.computed.autoRedirectToOidc.call(context({ ssoAuthToken: 'token' }))
+    ).toBe(false);
+  });
+
+  it('stays on the login page when password login is requested', () => {
+    expect(
+      Login.computed.autoRedirectToOidc.call(
+        context({ $route: { query: { password_login: 'true' } } })
+      )
+    ).toBe(false);
+  });
+});

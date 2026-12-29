@@ -192,6 +192,7 @@ gem 'audited', '~> 5.8'
 gem 'omniauth', '>= 2.4.3'
 gem 'omniauth-saml'
 gem 'omniauth-google-oauth2', '>= 1.1.3'
+gem 'omniauth_openid_connect', '>= 0.9.0'
 gem 'omniauth-rails_csrf_protection', '~> 1.0', '>= 1.0.2'
 
 ## Gems for reponse bot

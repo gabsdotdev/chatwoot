@@ -274,6 +274,79 @@ RSpec.describe 'DeviseOverrides::OmniauthCallbacksController', type: :request do
       end
     end
 
+    context 'with OpenID Connect' do
+      def set_oidc_config(email:, email_verified: true)
+        OmniAuth.config.test_mode = true
+        OmniAuth.config.mock_auth[:openid_connect] = OmniAuth::AuthHash.new(
+          provider: 'openid_connect',
+          uid: 'oidc-subject',
+          info: { name: 'Oidc User', email: email, email_verified: email_verified, image: 'https://example.com/avatar.jpg', nickname: 'oidc' },
+          credentials: { id_token: 'a' * 2048, token: 'b' * 2048, refresh_token: 'c' * 2048 }
+        )
+      end
+
+      it 'keeps only the profile fields in the session and signs in an existing user' do
+        with_modified_env FRONTEND_URL: 'http://www.example.com' do
+          create(:user, email: 'oidc-user@example.com')
+          set_oidc_config(email: 'oidc-user@example.com')
+
+          get '/omniauth/openid_connect/callback'
+
+          expect(response).to redirect_to('http://www.example.com/auth/openid_connect/callback')
+          expect(session['dta.omniauth.auth']).to eq(
+            'provider' => 'openid_connect',
+            'info' => { 'name' => 'Oidc User', 'email' => 'oidc-user@example.com', 'email_verified' => true,
+                        'image' => 'https://example.com/avatar.jpg' }
+          )
+
+          expect(response.cookies['oidc_id_token']).to eq('a' * 2048)
+          id_token_cookie = Array(response.headers['Set-Cookie']).grep(/\Aoidc_id_token=/).first
+          expect(id_token_cookie).to match(/httponly; samesite=strict\z/i)
+
+          follow_redirect!
+          expect(response).to redirect_to(%r{/app/login\?email=oidc-user%2540example\.com&sso_auth_token=.+$})
+        end
+      end
+
+      it 'creates an account for a new user when signup is enabled' do
+        with_modified_env ENABLE_ACCOUNT_SIGNUP: 'true', FRONTEND_URL: 'http://www.example.com' do
+          set_oidc_config(email: 'new-oidc-user@example.com')
+          allow(email_validation_service).to receive(:perform).and_return(true)
+
+          get '/omniauth/openid_connect/callback'
+          follow_redirect!
+
+          user = User.from_email('new-oidc-user@example.com')
+          expect(user.name).to eq('Oidc User')
+          expect(user).to be_confirmed
+          expect(response).to redirect_to(%r{/app/auth/password/edit\?config=default&reset_password_token=.+$})
+        end
+      end
+
+      it 'rejects an existing user whose email the provider reports as unverified' do
+        with_modified_env FRONTEND_URL: 'http://www.example.com' do
+          create(:user, email: 'oidc-user@example.com')
+          set_oidc_config(email: 'oidc-user@example.com', email_verified: false)
+
+          get '/omniauth/openid_connect/callback'
+          follow_redirect!
+
+          expect(response).to redirect_to('http://www.example.com/app/login?error=access-denied')
+        end
+      end
+
+      it 'rejects a sign in without an email' do
+        with_modified_env ENABLE_ACCOUNT_SIGNUP: 'true', FRONTEND_URL: 'http://www.example.com' do
+          set_oidc_config(email: nil)
+
+          get '/omniauth/openid_connect/callback'
+          follow_redirect!
+
+          expect(response).to redirect_to('http://www.example.com/app/login?error=access-denied')
+        end
+      end
+    end
+
     # from a line coverage point of view this may seem redundant
     # but to ensure that the logic allows for existing users even if they have a gmail account
     # we need to test this explicitly

@@ -16,6 +16,7 @@ import { getLoginRedirectURL, getSignupRoute } from 'v3/helpers/AuthHelper';
 import SimpleDivider from '../../components/Divider/SimpleDivider.vue';
 import FormInput from '../../components/Form/Input.vue';
 import GoogleOAuthButton from '../../components/GoogleOauth/Button.vue';
+import OidcLoginButton from '../../components/OidcLogin/Button.vue';
 import Spinner from 'shared/components/Spinner.vue';
 import Icon from 'dashboard/components-next/icon/Icon.vue';
 import NextButton from 'dashboard/components-next/button/Button.vue';
@@ -40,6 +41,7 @@ export default {
   components: {
     FormInput,
     GoogleOAuthButton,
+    OidcLoginButton,
     Spinner,
     NextButton,
     SimpleDivider,
@@ -110,6 +112,19 @@ export default {
       return (
         this.allowedLoginMethods.includes('google_oauth') &&
         Boolean(window.chatwootConfig.googleOAuthClientId)
+      );
+    },
+    showOidcLogin() {
+      return this.allowedLoginMethods.includes('oidc');
+    },
+    // Opening the login page with ?password_login=true keeps the email and password form reachable.
+    autoRedirectToOidc() {
+      return (
+        this.showOidcLogin &&
+        window.chatwootConfig.oidcAutoRedirect === 'true' &&
+        !this.authError &&
+        !this.ssoAuthToken &&
+        !this.$route.query.password_login
       );
     },
     showSignupLink() {
@@ -463,7 +478,7 @@ export default {
       v-else
       class="bg-white shadow sm:mx-auto mt-11 sm:w-full sm:max-w-lg dark:bg-n-solid-2 p-11 sm:shadow-lg sm:rounded-lg"
       :class="{
-        'mb-8 mt-15': !showGoogleOAuth,
+        'mb-8 mt-15': !showGoogleOAuth && !showOidcLogin,
         'animate-wiggle': loginApi.hasErrored,
       }"
     >
@@ -473,6 +488,10 @@ export default {
             v-if="showGoogleOAuth"
             :redirect-url="redirectUrl"
             :sso-account-id="ssoAccountId"
+          />
+          <OidcLoginButton
+            v-if="showOidcLogin"
+            :auto-submit="autoRedirectToOidc"
           />
           <div v-if="showSamlLogin" class="text-center">
             <router-link
@@ -489,7 +508,7 @@ export default {
             </router-link>
           </div>
           <SimpleDivider
-            v-if="showGoogleOAuth || showSamlLogin"
+            v-if="showGoogleOAuth || showOidcLogin || showSamlLogin"
             :label="$t('COMMON.OR')"
             class="uppercase"
           />

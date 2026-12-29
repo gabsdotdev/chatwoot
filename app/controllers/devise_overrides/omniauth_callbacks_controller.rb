@@ -6,9 +6,15 @@ class DeviseOverrides::OmniauthCallbacksController < DeviseTokenAuth::OmniauthCa
   def redirect_callbacks
     super
     keep_only_sign_in_fields_in_session if params[:provider] == 'google_oauth2'
+    return unless params[:provider] == 'openid_connect'
+
+    remember_id_token_for_logout
+    keep_only_profile_fields_in_session
   end
 
   def omniauth_success
+    return redirect_to login_page_url(error: 'access-denied') unless usable_oauth_email?
+
     get_resource_from_auth_hash
 
     @resource.present? ? sign_in_user(redirect_url: oauth_redirect_url, sso_account_id: oauth_context['sso_account_id']) : sign_up_user
@@ -24,6 +30,32 @@ class DeviseOverrides::OmniauthCallbacksController < DeviseTokenAuth::OmniauthCa
     return if resource_class.from_email(email).blank?
 
     session['dta.omniauth.auth'] = { 'provider' => 'google_oauth2', 'info' => { 'email' => email } }
+  end
+
+  # An OpenID Connect auth hash carries the ID, access and refresh tokens, which never fit in the 4KB cookie session.
+  # Sign in and sign up only read these profile fields.
+  def keep_only_profile_fields_in_session
+    info = request.env['omniauth.auth']['info'].to_hash.slice('name', 'email', 'email_verified', 'image')
+    session['dta.omniauth.auth'] = { 'provider' => 'openid_connect', 'info' => info }
+  end
+
+  # OidcLogoutController sends the ID token back to the provider to end its session without a confirmation screen.
+  # SameSite strict keeps another site from triggering that silent logout.
+  def remember_id_token_for_logout
+    cookies[OidcLogoutController::ID_TOKEN_COOKIE] = {
+      value: request.env['omniauth.auth'].dig('credentials', 'id_token'),
+      expires: DeviseTokenAuth.token_lifespan.from_now,
+      httponly: true,
+      same_site: :strict,
+      secure: request.ssl?
+    }
+  end
+
+  # Users are matched by email, so an identity provider that reports the address as unverified
+  # would let its user sign in as someone else.
+  def usable_oauth_email?
+    info = auth_hash&.dig('info') || {}
+    info['email'].present? && info['email_verified'] != false
   end
 
   def sign_in_user(redirect_url: nil, sso_account_id: nil)
